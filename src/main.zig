@@ -31,6 +31,7 @@ pub fn main() !void {
 
         defer std.debug.print("Closing {}\n\n", .{client_addr});
 
+        // echo program
         std.debug.print("Connected {}\n", .{client_addr});
 
 
@@ -51,6 +52,7 @@ pub fn main() !void {
 
 }
 
+
 fn close(sock: posix.socket_t) !void {
         const ret = std.os.linux.close(sock);
         if (ret != 0) {
@@ -58,6 +60,7 @@ fn close(sock: posix.socket_t) !void {
         }
 }
 
+// sending and receiving data
 fn send(sock: posix.socket_t, msg: []u8) !void {
     var written: usize = 0;
     while (written < msg.len) {
@@ -70,6 +73,8 @@ fn send(sock: posix.socket_t, msg: []u8) !void {
     std.debug.print("Wrote {} bytes\n", .{written});
 }
 
+// TODO: check if `posix.read` always retrieves all
+// the bytes to be read
 fn recv(sock: posix.socket_t, buf: []u8) !usize {
     const b = posix.read(sock, buf) catch |err| return err;
     if (b == 0) return error.Terminated;
