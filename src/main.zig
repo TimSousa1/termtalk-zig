@@ -25,25 +25,53 @@ pub fn main() !void {
             continue;
         };
 
-        defer posix.close(socket);
+        defer {
+            close(socket) catch |err| std.debug.print("Error: {}", .{err});
+        }
+
         defer std.debug.print("Closing {}\n\n", .{client_addr});
 
         std.debug.print("Connected {}\n", .{client_addr});
 
-        write(socket, "see ya later aligator!") catch |err| {
-            std.debug.print("Couldn't write to socket ({})", .{err});
+
+        var buf: [128]u8 = [_]u8{0}**128;
+        const b = recv(socket, &buf) catch |err| {
+            std.debug.print("Error: {}", .{err});
+            continue;
+        };
+
+        buf[b-1] = 0;
+        std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
+
+        send(socket, &buf) catch |err| {
+            std.debug.print("Couldn't write to socket ({})\n", .{err});
         };
 
     }
 
 }
 
-fn write(sock: posix.socket_t, msg: []const u8) !void {
+fn close(sock: posix.socket_t) !void {
+        const ret = std.os.linux.close(sock);
+        if (ret != 0) {
+            return error.UnableToCloseSock;
+        }
+}
+
+fn send(sock: posix.socket_t, msg: []u8) !void {
     var written: usize = 0;
     while (written < msg.len) {
-        const b = try posix.write(sock, msg[written..]);
+        const b = posix.write(sock, msg[written..]) catch |err| {
+            return err;
+        };
         if (b == 0) return error.Terminated;
         written += b;
     }
     std.debug.print("Wrote {} bytes\n", .{written});
+}
+
+fn recv(sock: posix.socket_t, buf: []u8) !usize {
+    const b = posix.read(sock, buf) catch |err| return err;
+    if (b == 0) return error.Terminated;
+    return b;
 }
