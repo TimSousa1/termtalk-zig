@@ -11,7 +11,11 @@ pub fn main() !void {
     const protocol = posix.IPPROTO.TCP;
 
     const listener = try posix.socket(address.any.family, tpe, protocol);
-    defer posix.close(listener);
+    defer {
+        close(listener) catch |err| {
+            std.debug.print("Couldn't close listener! {}\n", .{err});
+        };
+    }
 
     try posix.setsockopt(listener, posix.SOL.SOCKET, posix.SO.REUSEADDR, &std.mem.toBytes(@as(c_int, 1)));
     try posix.bind(listener, &address.any, address.getOsSockLen());
@@ -20,15 +24,20 @@ pub fn main() !void {
     var peers: [8]posix.socket_t = [_]posix.socket_t{0}**8;
     var nfds: usize = 0;
 
-    while (true) {
-        var fds: [MAX_CON+2]posix.pollfd = undefined;
-        var filler: posix.pollfd = undefined;
-        filler.fd = -1;
-        filler.events = 0;
-        filler.revents = 0;
+    var fds: [MAX_CON+2]posix.pollfd = undefined;
+    defer close_peers(&peers, nfds);
 
+    var filler: posix.pollfd = undefined;
+    filler.fd = -1;
+    filler.events = 0;
+    filler.revents = 0;
+
+    while (true) {
+
+        // reset all
         @memset(&fds, filler);
 
+        // re-populate
         fds[0].fd = posix.STDIN_FILENO;
         fds[0].events = posix.POLL.IN;
 
@@ -68,6 +77,12 @@ pub fn main() !void {
                     std.debug.print("Error reading from stdin! Error: {}\n", .{err});
                     continue;
                 };
+
+                if (std.zig.c_builtins.__builtin_strcmp(&buf, "exit\n") == 0) {
+                    std.debug.print("Exiting..\n", .{});
+                    return;
+                }
+
                 std.debug.print("Read {} bytes from stdin!\n", .{b});
                 print_socks(&peers, nfds);
             }
@@ -101,7 +116,7 @@ pub fn main() !void {
                     continue;
                 };
 
-                buf[b-1] = 0;
+                // buf[b-1] = 0;
                 std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
 
                 send(fds[i].fd, &buf) catch |err| {
@@ -138,6 +153,13 @@ fn add_sock(sock: posix.socket_t, socks: []posix.socket_t, nfds: *usize) !void {
     }
     socks[nfds.*] = sock;
     nfds.* += 1;
+}
+
+// WARNING: ignores all errors!
+fn close_peers(socks: []posix.socket_t, nfds: usize) void {
+    for (0..nfds) |i| {
+        close(socks[i]) catch {};
+    }
 }
 
 fn close(sock: posix.socket_t) !void {
