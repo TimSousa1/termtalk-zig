@@ -2,7 +2,7 @@ const std = @import("std");
 const net = std.net;
 const posix = std.posix;
 
-const MAX_CON = 32;
+const MAX_CON: usize = 32;
 
 pub fn main() !void {
     const address = try net.Address.parseIp4("127.0.0.1", 44444);
@@ -16,6 +16,9 @@ pub fn main() !void {
     try posix.bind(listener, &address.any, address.getOsSockLen());
     try posix.listen(listener, MAX_CON);
 
+    var peers: [8]posix.socket_t = [_]posix.socket_t{0}**8;
+    var nfds: usize = 0;
+
     while (true) {
         var client_addr: net.Address = undefined;
         var cliend_addr_len: posix.socklen_t = @sizeOf(net.Address);
@@ -25,19 +28,16 @@ pub fn main() !void {
             continue;
         };
 
-        defer {
-            close(socket) catch |err| std.debug.print("Error: {}", .{err});
-        }
-
-        defer std.debug.print("Closing {}\n\n", .{client_addr});
-
-        // echo program
         std.debug.print("Connected {}\n", .{client_addr});
+        add_sock(socket, &peers, &nfds) catch |err| {
+            std.debug.print("Got error from {}: {}\n", .{client_addr, err});
+        };
 
+        print_socks(&peers, nfds);
 
         var buf: [128]u8 = [_]u8{0}**128;
         const b = recv(socket, &buf) catch |err| {
-            std.debug.print("Error: {}", .{err});
+            std.debug.print("Got error from {}: {}\n", .{client_addr, err});
             continue;
         };
 
@@ -45,13 +45,31 @@ pub fn main() !void {
         std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
 
         send(socket, &buf) catch |err| {
-            std.debug.print("Couldn't write to socket ({})\n", .{err});
+            std.debug.print("Couldn't write to {}'s socket ({})\n", .{client_addr, err});
         };
 
     }
 
 }
 
+fn print_socks(socks: []posix.socket_t, nfds: usize) void {
+    std.debug.print("sockets:", .{});
+    for (0..nfds) |i| {
+        std.debug.print(" {}", .{socks[i]});
+    }
+    std.debug.print("\n", .{});
+}
+
+fn rm_sock() void {
+}
+
+fn add_sock(sock: posix.socket_t, socks: []posix.socket_t, nfds: *usize) !void {
+    if (nfds.* >= MAX_CON) {
+        return error.MaxConnectionsReached;
+    }
+    socks[nfds.*] = sock;
+    nfds.* += 1;
+}
 
 fn close(sock: posix.socket_t) !void {
         const ret = std.os.linux.close(sock);
