@@ -1,8 +1,9 @@
 const std = @import("std");
+const io = std.io;
 const net = std.net;
 const posix = std.posix;
 
-const MAX_CON = 32;
+const MAX_CON: usize = 32;
 
 pub fn main() !void {
     const address = try net.Address.parseIp4("127.0.0.1", 44444);
@@ -16,39 +17,127 @@ pub fn main() !void {
     try posix.bind(listener, &address.any, address.getOsSockLen());
     try posix.listen(listener, MAX_CON);
 
+    var peers: [8]posix.socket_t = [_]posix.socket_t{0}**8;
+    var nfds: usize = 0;
+
     while (true) {
-        var client_addr: net.Address = undefined;
-        var cliend_addr_len: posix.socklen_t = @sizeOf(net.Address);
+        var fds: [MAX_CON+2]posix.pollfd = undefined;
+        var filler: posix.pollfd = undefined;
+        filler.fd = -1;
+        filler.events = 0;
+        filler.revents = 0;
 
-        const socket = posix.accept(listener, &client_addr.any, &cliend_addr_len, 0) catch |err| {
-            std.debug.print("Error: {}\n", .{err});
-            continue;
-        };
+        @memset(&fds, filler);
 
-        defer {
-            close(socket) catch |err| std.debug.print("Error: {}", .{err});
+        fds[0].fd = posix.STDIN_FILENO;
+        fds[0].events = posix.POLL.IN;
+
+        fds[1].fd = listener;
+        fds[1].events = posix.POLL.IN;
+
+        // populate pollfd
+        for (2..nfds+2) |i| {
+            fds[i].fd = peers[i-2];
+            fds[i].events = posix.POLL.IN;
         }
 
-        defer std.debug.print("Closing {}\n\n", .{client_addr});
-
-        std.debug.print("Connected {}\n", .{client_addr});
-
-
-        var buf: [128]u8 = [_]u8{0}**128;
-        const b = recv(socket, &buf) catch |err| {
-            std.debug.print("Error: {}", .{err});
-            continue;
+        _ = posix.poll(&fds, 5) catch |err| {
+            std.debug.print("poll error: {}", .{err});
+            return; // exit
         };
 
-        buf[b-1] = 0;
-        std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
+        for (0..nfds+2) |i| {
+            if (fds[i].revents == 0) {
+                continue;
+            }
+            else if (fds[i].revents != posix.POLL.IN) {
+                if (i < 2) {
+                    @panic("listener/stdin broke!");
+                }
+                if (i >= 2) {
+                    std.debug.print("Removing {}!\n", .{fds[i]});
+                    rm_sock(i, &peers, &nfds) catch |err| {
+                        std.debug.print("Error removing socket: {}", .{err});
+                    };
+                }
+            }
 
-        send(socket, &buf) catch |err| {
-            std.debug.print("Couldn't write to socket ({})\n", .{err});
-        };
+            else if (i == 0) {
+                var buf: [128]u8 = [_]u8{0}**128;
+                const b = posix.read(posix.STDIN_FILENO, &buf) catch |err| {
+                    std.debug.print("Error reading from stdin! Error: {}\n", .{err});
+                    continue;
+                };
+                std.debug.print("Read {} bytes from stdin!\n", .{b});
+                print_socks(&peers, nfds);
+            }
 
+            else if (i == 1) {
+                // TODO: save address to array
+                // connection incoming
+                var client_addr: net.Address = undefined;
+                var cliend_addr_len: posix.socklen_t = @sizeOf(net.Address);
+
+                const socket = posix.accept(listener, &client_addr.any, &cliend_addr_len, 0) catch |err| {
+                    std.debug.print("Error: {}\n", .{err});
+                    continue;
+                };
+
+                std.debug.print("Connected {}\n", .{client_addr});
+                add_sock(socket, &peers, &nfds) catch |err| {
+                    std.debug.print("Got error from {}: {}\n", .{client_addr, err});
+                };
+            }
+
+            else {
+                // data incoming -- echo
+                std.debug.print("data incoming from {}\n", .{fds[i]});
+                var buf: [128]u8 = [_]u8{0}**128;
+                const b = recv(fds[i].fd, &buf) catch |err| {
+                    std.debug.print("Got error from {}: {}\n", .{fds[i].fd, err});
+                    rm_sock(i-2, &peers, &nfds) catch |e| {
+                        std.debug.print("Couldn't remove socket {}: {}", .{fds[i].fd, e});
+                    };
+                    continue;
+                };
+
+                buf[b-1] = 0;
+                std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
+
+                send(fds[i].fd, &buf) catch |err| {
+                    std.debug.print("Couldn't write to {}'s socket ({})\n", .{fds[i].fd, err});
+                };
+            }
+        }
     }
+}
 
+
+fn print_socks(socks: []posix.socket_t, nfds: usize) void {
+    std.debug.print("sockets:", .{});
+    for (0..nfds) |i| {
+        std.debug.print(" {}", .{socks[i]});
+    }
+    std.debug.print("\n", .{});
+}
+
+fn rm_sock(sock_idx: usize, socks: []posix.socket_t, nfds: *usize) !void {
+    if (nfds.* == 0) {
+        return error.NoSocksToClose;
+    }
+    close(socks[sock_idx]) catch |err| {
+        return err;
+    };
+    socks[sock_idx] = socks[nfds.*-1];
+    nfds.* -= 1;
+}
+
+fn add_sock(sock: posix.socket_t, socks: []posix.socket_t, nfds: *usize) !void {
+    if (nfds.* >= MAX_CON) {
+        return error.MaxConnectionsReached;
+    }
+    socks[nfds.*] = sock;
+    nfds.* += 1;
 }
 
 fn close(sock: posix.socket_t) !void {
@@ -58,6 +147,7 @@ fn close(sock: posix.socket_t) !void {
         }
 }
 
+// sending and receiving data
 fn send(sock: posix.socket_t, msg: []u8) !void {
     var written: usize = 0;
     while (written < msg.len) {
@@ -70,6 +160,8 @@ fn send(sock: posix.socket_t, msg: []u8) !void {
     std.debug.print("Wrote {} bytes\n", .{written});
 }
 
+// TODO: check if `posix.read` always retrieves all
+// the bytes to be read
 fn recv(sock: posix.socket_t, buf: []u8) !usize {
     const b = posix.read(sock, buf) catch |err| return err;
     if (b == 0) return error.Terminated;
