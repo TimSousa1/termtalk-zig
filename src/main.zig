@@ -48,6 +48,11 @@ pub fn main() !void {
             std.debug.print("Couldn't write to {}'s socket ({})\n", .{client_addr, err});
         };
 
+        rm_sock(nfds-1, &peers, &nfds) catch |err| {
+            std.debug.print("Error removing socket {}: {}", .{socket, err});
+    };
+        print_socks(&peers, nfds);
+
     }
 
 }
@@ -60,7 +65,15 @@ fn print_socks(socks: []posix.socket_t, nfds: usize) void {
     std.debug.print("\n", .{});
 }
 
-fn rm_sock() void {
+fn rm_sock(sock_idx: usize, socks: []posix.socket_t, nfds: *usize) !void {
+    if (nfds.* == 0) {
+        return error.NoSocksToClose;
+    }
+    close(socks[sock_idx]) catch |err| {
+        return err;
+    };
+    socks[sock_idx] = socks[nfds.*-1];
+    nfds.* -= 1;
 }
 
 fn add_sock(sock: posix.socket_t, socks: []posix.socket_t, nfds: *usize) !void {
