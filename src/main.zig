@@ -3,7 +3,7 @@ const io = std.io;
 const net = std.net;
 const posix = std.posix;
 
-const MAX_CON: usize = 32;
+const MAX_CON: usize = 8;
 
 pub fn main() !void {
     const address = try net.Address.parseIp4("127.0.0.1", 44444);
@@ -21,7 +21,7 @@ pub fn main() !void {
     try posix.bind(listener, &address.any, address.getOsSockLen());
     try posix.listen(listener, MAX_CON);
 
-    var peers: [8]posix.socket_t = [_]posix.socket_t{0}**8;
+    var peers: [MAX_CON]posix.socket_t = [_]posix.socket_t{0}**MAX_CON;
     var n_peers: usize = 0;
 
     var fds: [MAX_CON+2]posix.pollfd = undefined;
