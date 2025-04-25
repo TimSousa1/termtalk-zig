@@ -1,4 +1,5 @@
 const std = @import("std");
+const io = std.io;
 const net = std.net;
 const posix = std.posix;
 
@@ -20,44 +21,97 @@ pub fn main() !void {
     var nfds: usize = 0;
 
     while (true) {
-        // connection incoming
-        var client_addr: net.Address = undefined;
-        var cliend_addr_len: posix.socklen_t = @sizeOf(net.Address);
+        var fds: [MAX_CON+2]posix.pollfd = undefined;
+        var filler: posix.pollfd = undefined;
+        filler.fd = -1;
+        filler.events = 0;
+        filler.revents = 0;
 
-        const socket = posix.accept(listener, &client_addr.any, &cliend_addr_len, 0) catch |err| {
-            std.debug.print("Error: {}\n", .{err});
-            continue;
+        @memset(&fds, filler);
+
+        fds[0].fd = posix.STDIN_FILENO;
+        fds[0].events = posix.POLL.IN;
+
+        fds[1].fd = listener;
+        fds[1].events = posix.POLL.IN;
+
+        // populate pollfd
+        for (2..nfds+2) |i| {
+            fds[i].fd = peers[i-2];
+            fds[i].events = posix.POLL.IN;
+        }
+
+        _ = posix.poll(&fds, 5) catch |err| {
+            std.debug.print("poll error: {}", .{err});
+            return; // exit
         };
 
-        std.debug.print("Connected {}\n", .{client_addr});
-        add_sock(socket, &peers, &nfds) catch |err| {
-            std.debug.print("Got error from {}: {}\n", .{client_addr, err});
-        };
+        for (0..nfds+2) |i| {
+            if (fds[i].revents == 0) {
+                continue;
+            }
+            else if (fds[i].revents != posix.POLL.IN) {
+                if (i < 2) {
+                    @panic("listener/stdin broke!");
+                }
+                if (i >= 2) {
+                    std.debug.print("Removing {}!\n", .{fds[i]});
+                    rm_sock(i, &peers, &nfds) catch |err| {
+                        std.debug.print("Error removing socket: {}", .{err});
+                    };
+                }
+            }
 
-        print_socks(&peers, nfds);
+            else if (i == 0) {
+                var buf: [128]u8 = [_]u8{0}**128;
+                const b = posix.read(posix.STDIN_FILENO, &buf) catch |err| {
+                    std.debug.print("Error reading from stdin! Error: {}\n", .{err});
+                    continue;
+                };
+                std.debug.print("Read {} bytes from stdin!\n", .{b});
+                print_socks(&peers, nfds);
+            }
 
-        // data incoming -- echo
-        var buf: [128]u8 = [_]u8{0}**128;
-        const b = recv(socket, &buf) catch |err| {
-            std.debug.print("Got error from {}: {}\n", .{client_addr, err});
-            continue;
-        };
+            else if (i == 1) {
+                // TODO: save address to array
+                // connection incoming
+                var client_addr: net.Address = undefined;
+                var cliend_addr_len: posix.socklen_t = @sizeOf(net.Address);
 
-        buf[b-1] = 0;
-        std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
+                const socket = posix.accept(listener, &client_addr.any, &cliend_addr_len, 0) catch |err| {
+                    std.debug.print("Error: {}\n", .{err});
+                    continue;
+                };
 
-        send(socket, &buf) catch |err| {
-            std.debug.print("Couldn't write to {}'s socket ({})\n", .{client_addr, err});
-        };
+                std.debug.print("Connected {}\n", .{client_addr});
+                add_sock(socket, &peers, &nfds) catch |err| {
+                    std.debug.print("Got error from {}: {}\n", .{client_addr, err});
+                };
+            }
 
-        rm_sock(nfds-1, &peers, &nfds) catch |err| {
-            std.debug.print("Error removing socket {}: {}", .{socket, err});
-        };
-        print_socks(&peers, nfds);
+            else {
+                // data incoming -- echo
+                std.debug.print("data incoming from {}\n", .{fds[i]});
+                var buf: [128]u8 = [_]u8{0}**128;
+                const b = recv(fds[i].fd, &buf) catch |err| {
+                    std.debug.print("Got error from {}: {}\n", .{fds[i].fd, err});
+                    rm_sock(i-2, &peers, &nfds) catch |e| {
+                        std.debug.print("Couldn't remove socket {}: {}", .{fds[i].fd, e});
+                    };
+                    continue;
+                };
 
+                buf[b-1] = 0;
+                std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
+
+                send(fds[i].fd, &buf) catch |err| {
+                    std.debug.print("Couldn't write to {}'s socket ({})\n", .{fds[i].fd, err});
+                };
+            }
+        }
     }
-
 }
+
 
 fn print_socks(socks: []posix.socket_t, nfds: usize) void {
     std.debug.print("sockets:", .{});
