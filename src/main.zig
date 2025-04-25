@@ -22,10 +22,10 @@ pub fn main() !void {
     try posix.listen(listener, MAX_CON);
 
     var peers: [8]posix.socket_t = [_]posix.socket_t{0}**8;
-    var nfds: usize = 0;
+    var n_peers: usize = 0;
 
     var fds: [MAX_CON+2]posix.pollfd = undefined;
-    defer close_peers(&peers, nfds);
+    defer close_peers(&peers, n_peers);
 
     var filler: posix.pollfd = undefined;
     filler.fd = -1;
@@ -45,7 +45,7 @@ pub fn main() !void {
         fds[1].events = posix.POLL.IN;
 
         // populate pollfd
-        for (2..nfds+2) |i| {
+        for (2..n_peers+2) |i| {
             fds[i].fd = peers[i-2];
             fds[i].events = posix.POLL.IN;
         }
@@ -55,7 +55,7 @@ pub fn main() !void {
             return; // exit
         };
 
-        for (0..nfds+2) |i| {
+        for (0..n_peers+2) |i| {
             if (fds[i].revents == 0) {
                 continue;
             }
@@ -65,7 +65,7 @@ pub fn main() !void {
                 }
                 if (i >= 2) {
                     std.debug.print("Removing {}!\n", .{fds[i]});
-                    rm_sock(i, &peers, &nfds) catch |err| {
+                    rm_sock(i, &peers, &n_peers) catch |err| {
                         std.debug.print("Error removing socket: {}", .{err});
                     };
                 }
@@ -84,7 +84,7 @@ pub fn main() !void {
                 }
 
                 std.debug.print("Read {} bytes from stdin!\n", .{b});
-                print_socks(&peers, nfds);
+                print_socks(&peers, n_peers);
             }
 
             else if (i == 1) {
@@ -99,7 +99,7 @@ pub fn main() !void {
                 };
 
                 std.debug.print("Connected {}\n", .{client_addr});
-                add_sock(socket, &peers, &nfds) catch |err| {
+                add_sock(socket, &peers, &n_peers) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{client_addr, err});
                 };
             }
@@ -110,7 +110,7 @@ pub fn main() !void {
                 var buf: [128]u8 = [_]u8{0}**128;
                 const b = recv(fds[i].fd, &buf) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{fds[i].fd, err});
-                    rm_sock(i-2, &peers, &nfds) catch |e| {
+                    rm_sock(i-2, &peers, &n_peers) catch |e| {
                         std.debug.print("Couldn't remove socket {}: {}", .{fds[i].fd, e});
                     };
                     continue;
