@@ -20,6 +20,7 @@ pub fn main() !void {
     var nfds: usize = 0;
 
     while (true) {
+        // connection incoming
         var client_addr: net.Address = undefined;
         var cliend_addr_len: posix.socklen_t = @sizeOf(net.Address);
 
@@ -35,6 +36,7 @@ pub fn main() !void {
 
         print_socks(&peers, nfds);
 
+        // data incoming -- echo
         var buf: [128]u8 = [_]u8{0}**128;
         const b = recv(socket, &buf) catch |err| {
             std.debug.print("Got error from {}: {}\n", .{client_addr, err});
@@ -50,7 +52,7 @@ pub fn main() !void {
 
         rm_sock(nfds-1, &peers, &nfds) catch |err| {
             std.debug.print("Error removing socket {}: {}", .{socket, err});
-    };
+        };
         print_socks(&peers, nfds);
 
     }
