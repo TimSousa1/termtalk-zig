@@ -10,6 +10,8 @@ const Peer = struct {
     addr: net.Address,
 };
 
+const cmd = enum {help, exit, list, connect};
+
 pub fn main() !void {
     const address = try net.Address.parseIp4("127.0.0.1", 44444);
     const tpe: u32 = posix.SOCK.STREAM;
@@ -93,19 +95,26 @@ pub fn main() !void {
                 };
 
                 if (buf[0] == '/') {
-                    if (std.zig.c_builtins.__builtin_strcmp(&buf, "/exit\n") == 0) {
-                        std.debug.print("Exiting..\n", .{});
-                        return;
-                    }
-                    else if (std.zig.c_builtins.__builtin_strcmp(&buf, "/list\n") == 0) {
-                        print_peers(&peers, n_peers);
-                    }
-                    else {
+                    const c = check_cmd(&buf) catch |err| {
+                        std.debug.print("{}", .{err});
                         print_help_cmds();
+                        continue;
+                    };
+
+                    switch (c) {
+                        cmd.exit => {
+                            std.debug.print("Exiting..\n", .{});
+                            return;
+                        },
+                        cmd.list => print_peers(&peers, n_peers),
+                        cmd.help => print_help_cmds(),
+                        cmd.connect => std.debug.print("connect not implemented yet..\n", .{}),
                     }
+
                 }
 
                 std.debug.print("Read {} bytes from stdin!\n", .{b});
+                send_to_peers(&buf, &peers, n_peers);
 
             }
 
@@ -139,23 +148,54 @@ pub fn main() !void {
 
                 std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
 
-                send_to_peers(&buf, i-2, &peers, n_peers);
 
             }
         }
     }
 }
 
+// WARNING: placeholder code: hasn't been checked for vulnerabilies
+//   (contains many for sure)
+fn check_cmd(command: []const u8) !cmd {
+    const cmds: [4][]const u8 = .{"/exit", "/help", "/list", "/connect "};
+    var eql: bool = false;
+    var t: usize = 1;
+
+    for (0.., cmds) |n, com| {
+        for (0.., command) |i, c| {
+            if (i >= com.len or i >= command.len) break;
+            if (com[i] != c) {
+                eql = false;
+                break ;
+            }
+            eql = true;
+        }
+        if (eql) {
+            t = n;
+            break;
+        }
+    }
+
+    switch (t) {
+        0 => return cmd.exit,
+        1 => return cmd.help,
+        2 => return cmd.list,
+        3 => return cmd.connect,
+        else => return error.InvalidCommand,
+    }
+
+}
+
 
 fn print_help_cmds() void {
+    std.debug.print("/help    print this message\n", .{});
     std.debug.print("/exit    exit the program\n", .{});
     std.debug.print("/list    list all connections\n", .{});
 }
 
 
-fn send_to_peers(msg: []const u8, from_idx: usize, peers: []Peer, n_peers: usize) void {
+fn send_to_peers(msg: []const u8, peers: []Peer, n_peers: usize) void {
     for (0..n_peers) |i| {
-        if (i == from_idx) continue;
         send(peers[i].fd, msg) catch |err| {
             std.debug.print("Couldn't send to {} -- {}\n", .{peers[i].addr, err});
         };
