@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(exe);
 
-    const run_exe = b.addRunArtifact(exe);
+    const run = b.addRunArtifact(exe);
     const run_step = b.step("run", "run the program");
-    run_step.dependOn(&run_exe.step);
+    run_step.dependOn(&run.step);
 }
