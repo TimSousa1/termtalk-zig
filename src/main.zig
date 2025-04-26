@@ -92,13 +92,21 @@ pub fn main() !void {
                     continue;
                 };
 
-                if (std.zig.c_builtins.__builtin_strcmp(&buf, "exit\n") == 0) {
-                    std.debug.print("Exiting..\n", .{});
-                    return;
+                if (buf[0] == '/') {
+                    if (std.zig.c_builtins.__builtin_strcmp(&buf, "/exit\n") == 0) {
+                        std.debug.print("Exiting..\n", .{});
+                        return;
+                    }
+                    else if (std.zig.c_builtins.__builtin_strcmp(&buf, "/list\n") == 0) {
+                        print_peers(&peers, n_peers);
+                    }
+                    else {
+                        print_help_cmds();
+                    }
                 }
 
                 std.debug.print("Read {} bytes from stdin!\n", .{b});
-                print_peers(&peers, n_peers);
+
             }
 
             else if (i == 1) {
@@ -131,16 +139,19 @@ pub fn main() !void {
 
                 std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
 
-                // send(fds[i].fd, &buf) catch |err| {
-                //     std.debug.print("Couldn't write to {}'s socket ({})\n", .{fds[i].fd, err});
-                // };
-
                 send_to_peers(&buf, i-2, &peers, n_peers);
 
             }
         }
     }
 }
+
+
+fn print_help_cmds() void {
+    std.debug.print("/exit    exit the program\n", .{});
+    std.debug.print("/list    list all connections\n", .{});
+}
+
 
 fn send_to_peers(msg: []const u8, from_idx: usize, peers: []Peer, n_peers: usize) void {
     for (0..n_peers) |i| {
@@ -153,11 +164,10 @@ fn send_to_peers(msg: []const u8, from_idx: usize, peers: []Peer, n_peers: usize
 
 
 fn print_peers(peers: []Peer, nfds: usize) void {
-    std.debug.print("peers:", .{});
+    std.debug.print("peers:\n", .{});
     for (0..nfds) |i| {
-        std.debug.print(" {}", .{peers[i]});
+        std.debug.print("{}\n", .{peers[i]});
     }
-    std.debug.print("\n", .{});
 }
 
 fn rm_sock(peer_idx: usize, peers: []Peer, n_peers: *usize) !void {
