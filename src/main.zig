@@ -13,7 +13,7 @@ const Peer = struct {
 const cmd = enum {help, exit, list, connect};
 
 pub fn main() !void {
-    const address = try net.Address.parseIp4("127.0.0.1", 44444);
+    const address = try net.Address.parseIp4("127.0.0.1", 44445);
     const tpe: u32 = posix.SOCK.STREAM;
     const protocol = posix.IPPROTO.TCP;
 
@@ -112,7 +112,16 @@ pub fn main() !void {
                         cmd.help => print_help_cmds() catch |err| {
                             std.debug.print("stdout error: {}\n", .{err});
                         },
-                        cmd.connect => std.debug.print("connect not implemented yet..\n", .{}),
+                        cmd.connect => {
+                            const addr_i = strchr(' ', &buf) catch |err| {
+                                std.debug.print("{}\n", .{err});
+                                continue;
+                            };
+                            const addr = buf[addr_i+1..]; // TODO: check size
+                            connect(addr, &peers, &n_peers) catch |err| {
+                                std.debug.print("{}\n", .{err});
+                            };
+                        }
                     }
 
                 }
@@ -183,6 +192,13 @@ pub fn main() !void {
     }
 }
 
+fn strchr(char: u8, str: []u8) !usize {
+    for (0.., str) |i, c| {
+        if (c == char) return i;
+    }
+    return error.CharNotInString;
+}
+
 // WARNING: placeholder code: hasn't been checked for vulnerabilies
 //   (contains many for sure)
 fn check_cmd(command: []const u8) !cmd {
@@ -226,7 +242,7 @@ fn print_help_cmds() !void {
     io.getStdOut().writeAll("/list               list all connections\n") catch |err| {
         return err;
     };
-    io.getStdOut().writeAll("/connect ip port    connect to someone\n") catch |err| {
+    io.getStdOut().writeAll("/connect ip:port    connect to someone\n") catch |err| {
         return err;
     };
 }
@@ -290,6 +306,30 @@ fn close(sock: posix.socket_t) !void {
         if (ret != 0) {
             return error.UnableToCloseSock;
         }
+}
+
+fn connect(addr: []u8, peers: []Peer, n_peers: *usize) !void {
+    const port_i = strchr(':', addr) catch {
+        return error.AddressMalformed;
+    };
+    const port = std.mem.sliceTo(addr[port_i+1..], 0);
+    const port_ = std.mem.trim(u8, port, "\n");
+    std.debug.print("port: \"{s}\"\n", .{port_});
+    const porti = std.fmt.parseInt(u16, port_, 10) catch { 
+        return error.InvalidPort;
+    };
+    const ip = addr[0..port_i];
+
+    var peer: Peer = undefined;
+    peer.addr = try net.Address.parseIp4(ip, porti);
+
+    const tpe: u32 = posix.SOCK.STREAM;
+    const protocol = posix.IPPROTO.TCP;
+
+    peer.fd = try posix.socket(peer.addr.any.family, tpe, protocol);
+    try posix.connect(peer.fd, &peer.addr.any, peer.addr.getOsSockLen());
+
+    try add_sock(peer, peers, n_peers);
 }
 
 // sending and receiving data
