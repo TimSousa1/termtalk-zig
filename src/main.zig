@@ -13,13 +13,16 @@ const Peer = struct {
 const cmd = enum {help, exit, list, connect};
 
 pub fn main() !void {
+    const stdout = io.getStdOut().writer();
+
 
     var args = std.process.args();
+    _ = args.next();
+
     const ip:   []const u8  = args.next() orelse "127.0.0.1";
     const port_: []const u8  = args.next() orelse "44444";
-    const port = try std.fmt.parseInt(u16, port_, 10);
 
-    const stdout = io.getStdOut().writer();
+    const port = try std.fmt.parseInt(u16, port_, 10);
 
     const address = try net.Address.parseIp4(ip, port);
     const tpe: u32 = posix.SOCK.STREAM;
@@ -37,6 +40,7 @@ pub fn main() !void {
     try posix.listen(listener, MAX_CON);
 
     std.debug.print("listening on {}\n", .{address});
+    try stdout.print("listening on {s}:{}\n", .{ip, port});
 
     var peers: [MAX_CON]Peer = undefined;
 
