@@ -228,18 +228,10 @@ fn check_cmd(command: []const u8) !cmd {
 
 
 fn print_help_cmds(writer: anytype) !void {
-    writer.print("/help               print this message\n", .{}) catch |err| {
-        return err;
-    };
-    writer.print("/exit               exit the program\n", .{}) catch |err| {
-        return err;
-    };
-    writer.print("/list               list all connections\n", .{}) catch |err| {
-        return err;
-    };
-    writer.print("/connect ip:port    connect to someone\n", .{}) catch |err| {
-        return err;
-    };
+    try writer.print("/help               print this message\n",   .{});
+    try writer.print("/exit               exit the program\n",     .{});
+    try writer.print("/list               list all connections\n", .{});
+    try writer.print("/connect ip:port    connect to someone\n",   .{});
 }
 
 
@@ -268,9 +260,7 @@ fn rm_peer(peer_idx: usize, peers: []Peer, n_peers: *usize) !void {
     if (n_peers.* == 0) {
         return error.NoSocksToClose;
     }
-    close(peers[peer_idx].fd) catch |err| {
-        return err;
-    };
+    try close(peers[peer_idx].fd);
     peers[peer_idx] = peers[n_peers.*-1];
     n_peers.* -= 1;
 }
@@ -325,9 +315,7 @@ fn connect(addr: []u8, peers: []Peer, n_peers: *usize) !void {
 fn send(sock: posix.socket_t, msg: []const u8) !void {
     var written: usize = 0;
     while (written < msg.len) {
-        const b = posix.write(sock, msg[written..]) catch |err| {
-            return err;
-        };
+        const b = try posix.write(sock, msg[written..]);
         if (b == 0) return error.Terminated;
         written += b;
     }
@@ -337,7 +325,7 @@ fn send(sock: posix.socket_t, msg: []const u8) !void {
 // TODO: check if `posix.read` always retrieves all
 // the bytes to be read
 fn recv(sock: posix.socket_t, buf: []u8) !usize {
-    const b = posix.read(sock, buf) catch |err| return err;
+    const b = try posix.read(sock, buf);
     if (b == 0) return error.Terminated;
     return b;
 }
