@@ -13,7 +13,18 @@ const Peer = struct {
 const cmd = enum {help, exit, list, connect};
 
 pub fn main() !void {
-    const address = try net.Address.parseIp4("127.0.0.1", 44444);
+    const stdout = io.getStdOut().writer();
+
+
+    var args = std.process.args();
+    _ = args.next();
+
+    const ip:   []const u8  = args.next() orelse "127.0.0.1";
+    const port_: []const u8  = args.next() orelse "44444";
+
+    const port = try std.fmt.parseInt(u16, port_, 10);
+
+    const address = try net.Address.parseIp4(ip, port);
     const tpe: u32 = posix.SOCK.STREAM;
     const protocol = posix.IPPROTO.TCP;
 
@@ -29,6 +40,7 @@ pub fn main() !void {
     try posix.listen(listener, MAX_CON);
 
     std.debug.print("listening on {}\n", .{address});
+    try stdout.print("listening on {s}:{}\n", .{ip, port});
 
     var peers: [MAX_CON]Peer = undefined;
 
@@ -81,7 +93,10 @@ pub fn main() !void {
                 }
                 if (i >= 2) {
                     std.debug.print("Removing {}!\n", .{fds[i]});
-                    rm_sock(i, &peers, &n_peers) catch |err| {
+                    stdout.print("{} disconnected.\n", .{peers[i-2].addr}) catch |err| {
+                        std.debug.print("Couldn't write to stdout! {}\n", .{err});
+                    };
+                    rm_peer(i-2, &peers, &n_peers) catch |err| {
                         std.debug.print("Error removing socket: {}", .{err});
                     };
                 }
@@ -97,7 +112,9 @@ pub fn main() !void {
                 if (buf[0] == '/') {
                     const c = check_cmd(&buf) catch |err| {
                         std.debug.print("{}", .{err});
-                        print_help_cmds();
+                        print_help_cmds(stdout) catch |e| {
+                            std.debug.print("stdout error: {}\n", .{e});
+                        };
                         continue;
                     };
 
@@ -106,11 +123,29 @@ pub fn main() !void {
                             std.debug.print("Exiting..\n", .{});
                             return;
                         },
-                        cmd.list => print_peers(&peers, n_peers),
-                        cmd.help => print_help_cmds(),
-                        cmd.connect => std.debug.print("connect not implemented yet..\n", .{}),
+                        cmd.list => print_peers(stdout, &peers, n_peers) catch |err| {
+                            std.debug.print("Couldn't print! {}", .{err});
+                        },
+                        cmd.help => print_help_cmds(stdout) catch |err| {
+                            std.debug.print("stdout error: {}\n", .{err});
+                        },
+                        cmd.connect => {
+                            const addr_i = strchr(' ', &buf) catch |err| {
+                                std.debug.print("{}\n", .{err});
+                                continue;
+                            };
+                            const addr = buf[addr_i+1..]; // TODO: check size
+                            connect(addr, &peers, &n_peers) catch |err| {
+                                std.debug.print("Couldn't connect! {}\n", .{err});
+                                continue;
+                            };
+                            stdout.print("Connected to {}.\n", .{peers[n_peers-1].addr}) catch |err| {
+                                std.debug.print("Couldn't write to stdout! {}\n", .{err});
+                            };
+                        }
                     }
 
+                    continue;
                 }
 
                 std.debug.print("Read {} bytes from stdin!\n", .{b});
@@ -128,30 +163,55 @@ pub fn main() !void {
                     continue;
                 };
 
+                stdout.print("{} connected.\n", .{p.addr}) catch |err| {
+                    std.debug.print("Couldn't write to stdout! {}\n", .{err});
+                    close(p.fd) catch |e| {
+                        std.debug.print("Couldn't close {}: {}\n", .{p.addr, e});
+                    };
+                    continue;
+                };
+
                 std.debug.print("Connected {}\n", .{p.addr});
-                add_sock(p, &peers, &n_peers) catch |err| {
+                add_peer(p, &peers, &n_peers) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{p.addr, err});
+                    close(p.fd) catch |e| {
+                        std.debug.print("Couldn't close {}: {}\n", .{p.addr, e});
+                    };
+                    continue;
                 };
             }
 
             else {
                 // data incoming -- echo
                 std.debug.print("data incoming from {}\n", .{fds[i]});
-                var buf: [128]u8 = [_]u8{0}**128;
+                var buf: [1024]u8 = [_]u8{0}**1024;
                 const b = recv(fds[i].fd, &buf) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{fds[i].fd, err});
-                    rm_sock(i-2, &peers, &n_peers) catch |e| {
+                    stdout.print("{} disconnected.\n", .{peers[i-2].addr}) catch |e| {
+                        std.debug.print("Couldn't write to stdout {}\n", .{e});
+                };
+                    rm_peer(i-2, &peers, &n_peers) catch |e| {
                         std.debug.print("Couldn't remove socket {}: {}", .{fds[i].fd, e});
                     };
                     continue;
                 };
 
-                std.debug.print("Got msg: {s} ({} bytes)\n", .{buf, b});
 
+                stdout.print("{}: {s}", .{peers[i-2].addr, buf}) catch |err| {
+                    std.debug.print("Couldn't write to stdout! {}", .{err});
+                };
 
+                std.debug.print("{}: {s} ({} bytes)\n", .{peers[i-2].addr, buf, b});
             }
         }
     }
+}
+
+fn strchr(char: u8, str: []u8) !usize {
+    for (0.., str) |i, c| {
+        if (c == char) return i;
+    }
+    return error.CharNotInString;
 }
 
 // WARNING: placeholder code: hasn't been checked for vulnerabilies
@@ -187,10 +247,11 @@ fn check_cmd(command: []const u8) !cmd {
 }
 
 
-fn print_help_cmds() void {
-    std.debug.print("/help    print this message\n", .{});
-    std.debug.print("/exit    exit the program\n", .{});
-    std.debug.print("/list    list all connections\n", .{});
+fn print_help_cmds(writer: anytype) !void {
+    try writer.print("/help               print this message\n",   .{});
+    try writer.print("/exit               exit the program\n",     .{});
+    try writer.print("/list               list all connections\n", .{});
+    try writer.print("/connect ip:port    connect to someone\n",   .{});
 }
 
 
@@ -203,25 +264,28 @@ fn send_to_peers(msg: []const u8, peers: []Peer, n_peers: usize) void {
 }
 
 
-fn print_peers(peers: []Peer, nfds: usize) void {
-    std.debug.print("peers:\n", .{});
+fn print_peers(writer: anytype, peers: []Peer, nfds: usize) !void {
+
+    try writer.print("peers:\n", .{});
+
     for (0..nfds) |i| {
-        std.debug.print("{}\n", .{peers[i]});
+        writer.print("{}\n", .{peers[i].addr}) catch |err| {
+            std.debug.print("Couldn't write to stdout! {}\n", .{err});
+            continue;
+        };
     }
 }
 
-fn rm_sock(peer_idx: usize, peers: []Peer, n_peers: *usize) !void {
+fn rm_peer(peer_idx: usize, peers: []Peer, n_peers: *usize) !void {
     if (n_peers.* == 0) {
         return error.NoSocksToClose;
     }
-    close(peers[peer_idx].fd) catch |err| {
-        return err;
-    };
+    try close(peers[peer_idx].fd);
     peers[peer_idx] = peers[n_peers.*-1];
     n_peers.* -= 1;
 }
 
-fn add_sock(peer: Peer, peers: []Peer, n_peers: *usize) !void {
+fn add_peer(peer: Peer, peers: []Peer, n_peers: *usize) !void {
     if (n_peers.* >= MAX_CON) {
         return error.MaxConnectionsReached;
     }
@@ -243,13 +307,35 @@ fn close(sock: posix.socket_t) !void {
         }
 }
 
+fn connect(addr: []u8, peers: []Peer, n_peers: *usize) !void {
+    const port_i = strchr(':', addr) catch {
+        return error.AddressMalformed;
+    };
+    const port = std.mem.sliceTo(addr[port_i+1..], 0);
+    const port_ = std.mem.trim(u8, port, "\n");
+    std.debug.print("port: \"{s}\"\n", .{port_});
+    const porti = std.fmt.parseInt(u16, port_, 10) catch { 
+        return error.InvalidPort;
+    };
+    const ip = addr[0..port_i];
+
+    var peer: Peer = undefined;
+    peer.addr = try net.Address.parseIp4(ip, porti);
+
+    const tpe: u32 = posix.SOCK.STREAM;
+    const protocol = posix.IPPROTO.TCP;
+
+    peer.fd = try posix.socket(peer.addr.any.family, tpe, protocol);
+    try posix.connect(peer.fd, &peer.addr.any, peer.addr.getOsSockLen());
+
+    try add_peer(peer, peers, n_peers);
+}
+
 // sending and receiving data
 fn send(sock: posix.socket_t, msg: []const u8) !void {
     var written: usize = 0;
     while (written < msg.len) {
-        const b = posix.write(sock, msg[written..]) catch |err| {
-            return err;
-        };
+        const b = try posix.write(sock, msg[written..]);
         if (b == 0) return error.Terminated;
         written += b;
     }
@@ -259,7 +345,7 @@ fn send(sock: posix.socket_t, msg: []const u8) !void {
 // TODO: check if `posix.read` always retrieves all
 // the bytes to be read
 fn recv(sock: posix.socket_t, buf: []u8) !usize {
-    const b = posix.read(sock, buf) catch |err| return err;
+    const b = try posix.read(sock, buf);
     if (b == 0) return error.Terminated;
     return b;
 }
