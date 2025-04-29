@@ -145,6 +145,7 @@ pub fn main() !void {
                         }
                     }
 
+                    continue;
                 }
 
                 std.debug.print("Read {} bytes from stdin!\n", .{b});
