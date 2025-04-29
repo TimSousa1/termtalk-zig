@@ -84,7 +84,7 @@ pub fn main() !void {
                 }
                 if (i >= 2) {
                     std.debug.print("Removing {}!\n", .{fds[i]});
-                    rm_sock(i, &peers, &n_peers) catch |err| {
+                    rm_peer(i, &peers, &n_peers) catch |err| {
                         std.debug.print("Error removing socket: {}", .{err});
                     };
                 }
@@ -155,7 +155,7 @@ pub fn main() !void {
                 };
 
                 std.debug.print("Connected {}\n", .{p.addr});
-                add_sock(p, &peers, &n_peers) catch |err| {
+                add_peer(p, &peers, &n_peers) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{p.addr, err});
                     close(p.fd) catch |e| {
                         std.debug.print("Couldn't close {}: {}\n", .{p.addr, e});
@@ -170,7 +170,7 @@ pub fn main() !void {
                 var buf: [1024]u8 = [_]u8{0}**1024;
                 const b = recv(fds[i].fd, &buf) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{fds[i].fd, err});
-                    rm_sock(i-2, &peers, &n_peers) catch |e| {
+                    rm_peer(i-2, &peers, &n_peers) catch |e| {
                         std.debug.print("Couldn't remove socket {}: {}", .{fds[i].fd, e});
                     };
                     continue;
@@ -264,7 +264,7 @@ fn print_peers(writer: anytype, peers: []Peer, nfds: usize) !void {
     }
 }
 
-fn rm_sock(peer_idx: usize, peers: []Peer, n_peers: *usize) !void {
+fn rm_peer(peer_idx: usize, peers: []Peer, n_peers: *usize) !void {
     if (n_peers.* == 0) {
         return error.NoSocksToClose;
     }
@@ -275,7 +275,7 @@ fn rm_sock(peer_idx: usize, peers: []Peer, n_peers: *usize) !void {
     n_peers.* -= 1;
 }
 
-fn add_sock(peer: Peer, peers: []Peer, n_peers: *usize) !void {
+fn add_peer(peer: Peer, peers: []Peer, n_peers: *usize) !void {
     if (n_peers.* >= MAX_CON) {
         return error.MaxConnectionsReached;
     }
@@ -318,7 +318,7 @@ fn connect(addr: []u8, peers: []Peer, n_peers: *usize) !void {
     peer.fd = try posix.socket(peer.addr.any.family, tpe, protocol);
     try posix.connect(peer.fd, &peer.addr.any, peer.addr.getOsSockLen());
 
-    try add_sock(peer, peers, n_peers);
+    try add_peer(peer, peers, n_peers);
 }
 
 // sending and receiving data
