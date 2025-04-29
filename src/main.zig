@@ -84,7 +84,10 @@ pub fn main() !void {
                 }
                 if (i >= 2) {
                     std.debug.print("Removing {}!\n", .{fds[i]});
-                    rm_peer(i, &peers, &n_peers) catch |err| {
+                    stdout.print("{} disconnected.\n", .{peers[i-2].addr}) catch |err| {
+                        std.debug.print("Couldn't write to stdout! {}\n", .{err});
+                    };
+                    rm_peer(i-2, &peers, &n_peers) catch |err| {
                         std.debug.print("Error removing socket: {}", .{err});
                     };
                 }
@@ -124,7 +127,11 @@ pub fn main() !void {
                             };
                             const addr = buf[addr_i+1..]; // TODO: check size
                             connect(addr, &peers, &n_peers) catch |err| {
-                                std.debug.print("{}\n", .{err});
+                                std.debug.print("Couldn't connect! {}\n", .{err});
+                                continue;
+                            };
+                            stdout.print("Connected to {}.\n", .{peers[n_peers-1].addr}) catch |err| {
+                                std.debug.print("Couldn't write to stdout! {}\n", .{err});
                             };
                         }
                     }
@@ -170,6 +177,9 @@ pub fn main() !void {
                 var buf: [1024]u8 = [_]u8{0}**1024;
                 const b = recv(fds[i].fd, &buf) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{fds[i].fd, err});
+                    stdout.print("{} disconnected.\n", .{peers[i-2].addr}) catch |e| {
+                        std.debug.print("Couldn't write to stdout {}\n", .{e});
+                };
                     rm_peer(i-2, &peers, &n_peers) catch |e| {
                         std.debug.print("Couldn't remove socket {}: {}", .{fds[i].fd, e});
                     };
