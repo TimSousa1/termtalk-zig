@@ -14,9 +14,14 @@ const cmd = enum {help, exit, list, connect};
 
 pub fn main() !void {
 
+    var args = std.process.args();
+    const ip:   []const u8  = args.next() orelse "127.0.0.1";
+    const port_: []const u8  = args.next() orelse "44444";
+    const port = try std.fmt.parseInt(u16, port_, 10);
+
     const stdout = io.getStdOut().writer();
 
-    const address = try net.Address.parseIp4("127.0.0.1", 44445);
+    const address = try net.Address.parseIp4(ip, port);
     const tpe: u32 = posix.SOCK.STREAM;
     const protocol = posix.IPPROTO.TCP;
 
