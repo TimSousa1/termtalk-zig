@@ -20,7 +20,7 @@ pub fn main() !void {
     _ = args.next();
 
     const ip:   []const u8  = args.next() orelse "127.0.0.1";
-    const port_: []const u8  = args.next() orelse "44444";
+    const port_: []const u8  = args.next() orelse "56565";
 
     const port = try std.fmt.parseInt(u16, port_, 10);
 
