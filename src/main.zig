@@ -13,6 +13,9 @@ const Peer = struct {
 const cmd = enum {help, exit, list, connect};
 
 pub fn main() !void {
+
+    const stdout = io.getStdOut().writer();
+
     const address = try net.Address.parseIp4("127.0.0.1", 44445);
     const tpe: u32 = posix.SOCK.STREAM;
     const protocol = posix.IPPROTO.TCP;
@@ -97,7 +100,7 @@ pub fn main() !void {
                 if (buf[0] == '/') {
                     const c = check_cmd(&buf) catch |err| {
                         std.debug.print("{}", .{err});
-                        print_help_cmds() catch |e| {
+                        print_help_cmds(stdout) catch |e| {
                             std.debug.print("stdout error: {}\n", .{e});
                         };
                         continue;
@@ -108,8 +111,10 @@ pub fn main() !void {
                             std.debug.print("Exiting..\n", .{});
                             return;
                         },
-                        cmd.list => print_peers(&peers, n_peers),
-                        cmd.help => print_help_cmds() catch |err| {
+                        cmd.list => print_peers(stdout, &peers, n_peers) catch |err| {
+                            std.debug.print("Couldn't print! {}", .{err});
+                        },
+                        cmd.help => print_help_cmds(stdout) catch |err| {
                             std.debug.print("stdout error: {}\n", .{err});
                         },
                         cmd.connect => {
@@ -141,26 +146,21 @@ pub fn main() !void {
                     continue;
                 };
 
-                var buf: [24+" connected.\n".len]u8 = [_]u8{0}**(24+" connected.\n".len);
-                _ = std.fmt.bufPrint(&buf, "{} connected.\n", .{p.addr}) catch |err| {
-                    // if the user wasn't warned, disconnect!
-                    std.debug.print("Couldn't format buf: {}\n", .{err});
+                stdout.print("{} connected.\n", .{p.addr}) catch |err| {
+                    std.debug.print("Couldn't write to stdout! {}\n", .{err});
                     close(p.fd) catch |e| {
                         std.debug.print("Couldn't close {}: {}\n", .{p.addr, e});
                     };
                     continue;
                 };
-                io.getStdOut().writeAll(&buf) catch |err| {
-                    // if the user wasn't warned, disconnect!
-                    std.debug.print("Couldn't format buf: {}\n", .{err});
-                    close(p.fd) catch |e| {
-                        std.debug.print("Couldn't close {}: {}\n", .{p.addr, e});
-                    };
-                    continue;
-                };
+
                 std.debug.print("Connected {}\n", .{p.addr});
                 add_sock(p, &peers, &n_peers) catch |err| {
                     std.debug.print("Got error from {}: {}\n", .{p.addr, err});
+                    close(p.fd) catch |e| {
+                        std.debug.print("Couldn't close {}: {}\n", .{p.addr, e});
+                    };
+                    continue;
                 };
             }
 
@@ -176,16 +176,11 @@ pub fn main() !void {
                     continue;
                 };
 
-                var msg: [1024+23]u8 = [_]u8{0}**(1024+23);
-                _ = std.fmt.bufPrint(&msg, "{}: {s}", .{peers[i-2].addr, buf}) catch |err| {
-                    std.debug.print("Error formatting message: {}\n", .{err});
-                    continue;
-                };
-                std.io.getStdOut().writeAll(&msg) catch |err| {
-                    std.debug.print("Error writing to stdout: {}\n", .{err});
-                    continue;
 
+                stdout.print("{}: {s}", .{peers[i-2].addr, buf}) catch |err| {
+                    std.debug.print("Couldn't write to stdout! {}", .{err});
                 };
+
                 std.debug.print("{}: {s} ({} bytes)\n", .{peers[i-2].addr, buf, b});
             }
         }
@@ -232,17 +227,17 @@ fn check_cmd(command: []const u8) !cmd {
 }
 
 
-fn print_help_cmds() !void {
-    io.getStdOut().writeAll("/help               print this message\n") catch |err| {
+fn print_help_cmds(writer: anytype) !void {
+    writer.print("/help               print this message\n", .{}) catch |err| {
         return err;
     };
-    io.getStdOut().writeAll("/exit               exit the program\n") catch |err| {
+    writer.print("/exit               exit the program\n", .{}) catch |err| {
         return err;
     };
-    io.getStdOut().writeAll("/list               list all connections\n") catch |err| {
+    writer.print("/list               list all connections\n", .{}) catch |err| {
         return err;
     };
-    io.getStdOut().writeAll("/connect ip:port    connect to someone\n") catch |err| {
+    writer.print("/connect ip:port    connect to someone\n", .{}) catch |err| {
         return err;
     };
 }
@@ -257,20 +252,14 @@ fn send_to_peers(msg: []const u8, peers: []Peer, n_peers: usize) void {
 }
 
 
-fn print_peers(peers: []Peer, nfds: usize) void {
-    io.getStdOut().writeAll("peers:\n") catch |err| {
-        std.debug.print("Couldn't write to stdout! {}\n", .{err});
-    };
-    for (0..nfds) |i| {
-        var buf: [24]u8 = [_]u8{0}**(24);
-        _ = std.fmt.bufPrint(&buf, "{}\n", .{peers[i].addr}) catch |err| {
-            std.debug.print("Error formatting message: {}\n", .{err});
-            continue;
-        };
-        std.io.getStdOut().writeAll(&buf) catch |err| {
-            std.debug.print("Error writing to stdout: {}\n", .{err});
-            continue;
+fn print_peers(writer: anytype, peers: []Peer, nfds: usize) !void {
 
+    try writer.print("peers:\n", .{});
+
+    for (0..nfds) |i| {
+        writer.print("{}\n", .{peers[i].addr}) catch |err| {
+            std.debug.print("Couldn't write to stdout! {}\n", .{err});
+            continue;
         };
     }
 }
