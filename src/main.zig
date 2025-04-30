@@ -103,7 +103,7 @@ pub fn main() !void {
             }
 
             else if (i == 0) {
-                var buf: [128]u8 = [_]u8{0}**128;
+                var buf: [1024]u8 = [_]u8{0}**1024;
                 const b = posix.read(posix.STDIN_FILENO, &buf) catch |err| {
                     std.debug.print("Error reading from stdin! Error: {}\n", .{err});
                     continue;
